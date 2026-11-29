@@ -1,5 +1,7 @@
 # TraderMarketCap (open)
 
+[![TraderMarketCap MCP server](https://glama.ai/mcp/servers/tradermarketcap/tradermarketcap-open/badges/score.svg)](https://glama.ai/mcp/servers/tradermarketcap/tradermarketcap-open)
+
 Crypto prices, market caps and volume you can check: every number on [tradermarketcap.com](https://tradermarketcap.com)
 links to its source. Supply is read from the chains themselves, never copied from another market-data site.
 

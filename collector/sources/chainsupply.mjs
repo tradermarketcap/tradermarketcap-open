@@ -146,6 +146,47 @@ const METHODS = {
     for (let start = 0; start <= h; start += step, sub /= 2) s += (Math.min(h + 1, start + step) - start) * sub;
     return { circulating: s, total: s, src: r.src || r.heightUrl, note: `Issued by block ${h} under the ${r.schedule || 'Bitcoin'} issuance schedule` };
   },
+  // Avalanche: platform.getCurrentSupply on the P-Chain is the chain's own minted total, but it does NOT
+  // subtract the fees burnt on the C-Chain. Measured 2026-11-25: getCurrentSupply reads 476,936,614.67 AVAX
+  // while Snowtrace's ethsupply (which nets out the burn) reads 471,767,065.77 — a 5,169,548.90 AVAX gap
+  // in the direction of overstatement. So the burnt amount is taken explicitly as the difference and
+  // reported as an excluded row, rather than trusting the P-Chain number alone.
+  // Stake comes from platform.getTotalStake: every validator weight plus every delegator weight, i.e. the
+  // AVAX bonded on the P-Chain that cannot be spent while the validation or delegation period runs.
+  async avalanche(r) {
+    const rpc = r.rpc || 'https://api.avax.network';
+    const explorer = r.explorer || 'https://api.snowtrace.io';
+    const post = (method) => getJSON(`${rpc}/ext/bc/P`, {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }),
+      headers: { 'content-type': 'application/json' },
+    });
+    const mintedResp = await post('platform.getCurrentSupply');
+    if (mintedResp.error) throw new Error('avax platform.getCurrentSupply: ' + mintedResp.error.message);
+    const minted = Number(BigInt(mintedResp.result.supply)) / 1e9;
+    // The explorer's figure is the same chain supply with the burnt fees already netted out.
+    const netted = Number((await getJSON(`${explorer}/api?module=stats&action=ethsupply`)).result) / 1e18;
+    const stakeResp = await post('platform.getTotalStake');
+    if (stakeResp.error) throw new Error('avax platform.getTotalStake: ' + stakeResp.error.message);
+    const stake = Number(BigInt(stakeResp.result.stake)) / 1e9;
+    if (!(minted > 4e8)) throw new Error('avax: empty minted read ' + minted);
+    if (!(netted > 4e8)) throw new Error('avax: empty netted read ' + netted);
+    if (!(netted <= minted)) throw new Error(`avax: netted ${netted} exceeds minted ${minted}`);
+    if (!(stake > 0)) throw new Error('avax: empty stake read ' + stake);
+    const burnt = minted - netted;
+    const total = netted;
+    if (stake > total) throw new Error(`avax: stake ${stake} exceeds supply ${total}`);
+    return {
+      circulating: total - stake,
+      total,
+      src: `${explorer}/api?module=stats&action=ethsupply`,
+      excluded: [
+        { reason: 'Burnt C-Chain fees (minted minus netted chain supply)', amount: burnt, src: `${rpc}/ext/bc/P` },
+        { reason: 'P-Chain locked stake (active validator and delegator weight)', amount: stake, src: `${rpc}/ext/bc/P` },
+      ],
+      note: 'Total from the chain supply net of burnt fees; stake from platform.getTotalStake on the P-Chain.',
+    };
+  },
   // Hyperliquid L1 reports circulating supply itself (team, foundation and future-emission balances not counted).
   async hyperliquid(r) {
     const d = await getJSON('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'tokenDetails', tokenId: r.tokenId }) });

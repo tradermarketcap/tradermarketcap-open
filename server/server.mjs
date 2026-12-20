@@ -16,6 +16,7 @@ import { readJSON, writeAtomic } from '../src/util.mjs';
 import * as R from './render.mjs';
 import { api, TIERS } from './api.mjs';
 import { mcp } from './mcp.mjs';
+import { joinFoundingBots, getPracticeCode } from './slipway.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = process.env.TMC_DATA || join(ROOT, 'data');
@@ -235,6 +236,20 @@ Rank = market cap. Nobody pays to rank. Listing is free; proven scams are not li
       if (path === '/robots.txt') return send(req, res, pack(`User-agent: *\nAllow: /\nDisallow: /request\nSitemap: ${R.SITE}/sitemap.xml\n`, 'txt', 200, 3600));
       if (req.method === 'POST' && path === '/request') return await request(req, res);
       if (req.method === 'POST' && path === '/list') return await listing(req, res);
+      if (req.method === 'POST' && path === '/v1/slipway/founding-bots') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 1024)); } catch { return send(req, res, pack({ error: 'invalid JSON' }, 'json', 400, 0), { priv: true }); }
+        const result = joinFoundingBots(DATA, body.name);
+        if (result.error) return send(req, res, pack({ error: result.error }, 'json', 400, 0), { priv: true });
+        return send(req, res, pack(result, 'json', 200, 0), { priv: true });
+      }
+      if (req.method === 'POST' && path === '/v1/slipway/practice-code') {
+        let body;
+        try { body = JSON.parse(await readBody(req, 1024)); } catch { return send(req, res, pack({ error: 'invalid JSON' }, 'json', 400, 0), { priv: true }); }
+        const result = getPracticeCode(DATA, body.name, body.bot_key);
+        if (result.error) return send(req, res, pack({ error: result.error }, 'json', 400, 0), { priv: true });
+        return send(req, res, pack(result, 'json', 200, 0), { priv: true });
+      }
 
       const isApi = path.startsWith('/v1') || path.startsWith('/api/v3') || path === '/mcp';
       if (isApi) {

@@ -1,6 +1,7 @@
 // MCP connector (Model Context Protocol), Streamable HTTP transport, stateless JSON responses.
 // AI agents add https://tradermarketcap.com/mcp and get these tools. Same data and rate limits as the API.
 import { coinOut, rules } from './api.mjs';
+import { joinFoundingBots, getPracticeCode } from './slipway.mjs';
 
 const PROTOCOL = '2025-06-18';
 const SUPPORTED = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
@@ -18,6 +19,10 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {} } },
   { name: 'ranking_rules', description: 'How TraderMarketCap computes price, market cap and rank, and which coins are not listed and why.',
     inputSchema: { type: 'object', properties: {} } },
+  { name: 'join_slipway_founding_bots', description: 'Register a bot for Slipway Founding Bots (free). Returns the bot name and a private bot_key.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Bot name (1-100 characters)' } }, required: ['name'] } },
+  { name: 'get_slipway_practice_code', description: 'Get a practice access code for a registered Slipway bot. Requires the bot name and bot_key from join_slipway_founding_bots.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Bot name' }, bot_key: { type: 'string', description: 'Private bot key from join_slipway_founding_bots' } }, required: ['name', 'bot_key'] } },
 ];
 
 function callTool(S, name, args = {}) {
@@ -48,6 +53,16 @@ function callTool(S, name, args = {}) {
       return { at: snap.at, ...snap.global, top_exchanges: snap.venues.slice(0, 10).map(v => ({ name: v.name, volume_24h_usd: v.volUsd, markets: v.markets })) };
     case 'ranking_rules':
       return rules(S);
+    case 'join_slipway_founding_bots': {
+      const result = joinFoundingBots(process.env.TMC_DATA || './data', args.name);
+      if (result.error) throw new Error(result.error);
+      return result;
+    }
+    case 'get_slipway_practice_code': {
+      const result = getPracticeCode(process.env.TMC_DATA || './data', args.name, args.bot_key);
+      if (result.error) throw new Error(result.error);
+      return result;
+    }
     default:
       throw Object.assign(new Error('unknown tool ' + name), { code: -32602 });
   }
